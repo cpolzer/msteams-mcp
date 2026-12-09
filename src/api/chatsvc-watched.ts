@@ -108,9 +108,14 @@ export function decodeWatchedCursor(value: string): WatchedCursor | null {
   if (!parsed || typeof parsed !== 'object') return null;
   const raw = parsed as Record<string, unknown>;
   if (raw.v !== 1 || typeof raw.c !== 'object' || raw.c === null) return null;
-  if (raw.m !== undefined && typeof raw.m !== 'number') return null;
+  if (raw.m !== undefined && (typeof raw.m !== 'number' || !Number.isFinite(raw.m))) return null;
 
-  return { v: 1, c: raw.c as Record<string, number>, m: raw.m as number | undefined };
+  const conversationMarks = raw.c as Record<string, unknown>;
+  for (const mark of Object.values(conversationMarks)) {
+    if (typeof mark !== 'number' || !Number.isFinite(mark)) return null;
+  }
+
+  return { v: 1, c: conversationMarks as Record<string, number>, m: raw.m as number | undefined };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -183,7 +188,15 @@ async function walkConversation(
       }
     }
 
-    if (reachedWatermark || !response.value.olderCursor) break;
+    if (reachedWatermark) {
+      // The page that reached the watermark still offered an older page: Teams
+      // does not guarantee no new messages sit beyond it (an old thread root
+      // can appear on the newest page), so this is reported as a possible gap
+      // rather than silently trusting the stop.
+      if (response.value.olderCursor) gap = true;
+      break;
+    }
+    if (!response.value.olderCursor) break;
     if (pages === WATCH_MAX_PAGES_PER_CONVERSATION) {
       gap = true;
       break;
@@ -238,7 +251,7 @@ export async function getWatchedUpdates(
     const existingWatermark = cursor.c[watch.conversationId];
 
     if (existingWatermark === undefined) {
-      const response = await deps.getThreadMessages(watch.conversationId, { limit: 1 });
+      const response = await deps.getThreadMessages(watch.conversationId, { limit: limitPerConversation });
       if (!response.ok) {
         if (isAuthError(response.error.code)) {
           authError = response.error;

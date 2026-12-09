@@ -58,6 +58,23 @@ describe('watched cursor codec', () => {
     const bad = Buffer.from(JSON.stringify({ v: 2, c: {} }), 'utf8').toString('base64url');
     expect(decodeWatchedCursor(bad)).toBeNull();
   });
+
+  it('returns null when a conversation watermark is not a finite number', () => {
+    const nonNumeric = Buffer.from(JSON.stringify({ v: 1, c: { [CHANNEL]: 'not-a-number' } }), 'utf8').toString(
+      'base64url'
+    );
+    expect(decodeWatchedCursor(nonNumeric)).toBeNull();
+
+    const notFinite = Buffer.from(JSON.stringify({ v: 1, c: { [CHANNEL]: Number.POSITIVE_INFINITY } }), 'utf8').toString(
+      'base64url'
+    );
+    expect(decodeWatchedCursor(notFinite)).toBeNull();
+  });
+
+  it('returns null when the mention watermark is not a finite number', () => {
+    const bad = Buffer.from(JSON.stringify({ v: 1, c: {}, m: 'not-a-number' }), 'utf8').toString('base64url');
+    expect(decodeWatchedCursor(bad)).toBeNull();
+  });
 });
 
 describe('getWatchedUpdates', () => {
@@ -67,7 +84,7 @@ describe('getWatchedUpdates', () => {
     const now = new Date('2026-01-02T00:00:00.000Z').getTime();
     const deps = makeDeps(async (id, options) => {
       expect(id).toBe(CHANNEL);
-      expect(options).toEqual({ limit: 1 });
+      expect(options).toEqual({ limit: 50 });
       return ok(threadResult([message({ timestamp: '2026-01-01T00:00:05.000Z' })]));
     });
 
@@ -75,6 +92,24 @@ describe('getWatchedUpdates', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.items).toEqual([]);
+    const cursor = decodeWatchedCursor(result.value.nextAfter);
+    expect(cursor?.c[CHANNEL]).toBe(new Date('2026-01-01T00:00:05.000Z').getTime());
+  });
+
+  it('bootstraps from the newest of a full page, so an old root returned alongside it cannot seed too early', async () => {
+    const deps = makeDeps(async (_id, _options) =>
+      ok(
+        threadResult([
+          message({ id: 'old-root', timestamp: '2025-06-01T00:00:00.000Z' }),
+          message({ id: 'new', timestamp: '2026-01-01T00:00:05.000Z' }),
+        ])
+      )
+    );
+
+    const result = await getWatchedUpdates({ conversations, limitPerConversation: 20 }, deps);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(deps.getThreadMessages).toHaveBeenCalledWith(CHANNEL, { limit: 20 });
     const cursor = decodeWatchedCursor(result.value.nextAfter);
     expect(cursor?.c[CHANNEL]).toBe(new Date('2026-01-01T00:00:05.000Z').getTime());
   });
@@ -220,6 +255,22 @@ describe('getWatchedUpdates', () => {
     if (!result.ok) return;
     expect(deps.getThreadMessages).toHaveBeenCalledTimes(1);
     expect(result.value.items.map(i => i.messageId)).toEqual(['2']);
+    expect(result.value.gaps).toEqual([{ conversationId: CHANNEL, conversationName: 'My Channel' }]);
+    expect(result.value.truncated).toBe(true);
+  });
+
+  it('does not report a gap when the page that reaches the watermark has no older link', async () => {
+    const wm = new Date('2026-01-01T00:00:00.000Z').getTime();
+    const after = encodeWatchedCursor({ v: 1, c: { [CHANNEL]: wm } });
+    const deps = makeDeps(async () =>
+      ok(threadResult([message({ id: '1', timestamp: '2026-01-01T00:00:01.000Z' })]))
+    );
+
+    const result = await getWatchedUpdates({ conversations, after }, deps);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.gaps).toEqual([]);
+    expect(result.value.truncated).toBe(false);
   });
 
   it('reports a gap and stops after the page cap when every page is newer than the watermark', async () => {
@@ -251,7 +302,7 @@ describe('getWatchedUpdates', () => {
     const newConversations: WatchedConversation[] = [{ conversationId: '19:new@thread.tacv2' }];
     const deps = makeDeps(async (id, options) => {
       expect(id).toBe('19:new@thread.tacv2');
-      expect(options).toEqual({ limit: 1 });
+      expect(options).toEqual({ limit: 50 });
       return ok({ conversationId: id, messages: [] });
     });
 
