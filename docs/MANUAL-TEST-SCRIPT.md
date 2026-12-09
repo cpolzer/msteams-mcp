@@ -30,6 +30,7 @@ This is a test script for verifying all MCP tools work correctly before release.
 |------|---------|
 | `teams_get_thread` | Get messages from a conversation/thread |
 | `teams_get_new_messages` | Get new messages across conversations since the previous call (opaque `after`/`nextAfter` cursor) |
+| `teams_get_watched_updates` | Get new posts, replies and messages in the conversations configured in `TEAMS_WATCH` since the previous call |
 | `teams_get_unread` | Get unread status (aggregate or specific conversation) |
 | `teams_get_activity` | Get activity feed (mentions, reactions, replies) |
 
@@ -152,6 +153,26 @@ Use `@[DisplayName](mri)` syntax inline. The display name can be anything (e.g.,
 1. teams_get_unread → aggregate unread across favourites
 2. teams_get_thread conversationId="..." → read the messages
 3. teams_mark_read conversationId="..." messageId="..." → mark as read
+```
+
+### Watch a fixed list of conversations (TEAMS_WATCH)
+Set `TEAMS_WATCH` in the MCP client config before starting the server, e.g.:
+```
+TEAMS_WATCH=https://teams.microsoft.com/l/channel/19%3Aabc%40thread.tacv2/General?groupId=00000000-0000-0000-0000-000000000000
+```
+```
+0. Unset TEAMS_WATCH, call teams_get_watched_updates → INVALID_INPUT naming TEAMS_WATCH
+1. Set TEAMS_WATCH to a channel link, call teams_get_watched_updates (no after) →
+   success, items=[], watching shows the channel's conversationId
+2. From another account, post a top-level message and reply to it
+3. Call teams_get_watched_updates after="<nextAfter from step 1>" →
+   items contains kind="post" and kind="reply" entries, oldest first
+4. Post a message from your own account in the same channel, call again →
+   your own message is excluded (includeOwn defaults to false)
+5. Set TEAMS_WATCH="19:abc@thread.tacv2,not-an-id" → configErrors reports the bad entry,
+   watching still lists the valid channel
+6. From another account, @mention you somewhere else, call with includeMentions=true →
+   a kind="mention" item appears (sender/conversation may be blank)
 ```
 
 ### Find a channel to read

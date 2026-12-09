@@ -300,6 +300,46 @@ The server also exposes passive resources for context discovery:
 
 
 
+## Watching Conversations
+
+`teams_get_watched_updates` returns new posts, channel thread replies and chat messages since the previous call, limited to a fixed list of conversations you configure — useful for a scheduler (a cron job, or an OpenCode automation polling every minute) that should only hear about specific channels or chats, not everything.
+
+Set `TEAMS_WATCH` in the MCP client's environment to one or more Teams conversation IDs, or links you can paste straight from Teams (channel, chat or message links), separated by commas or newlines (max 20):
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "teams": {
+        "type": "local",
+        "command": ["npx", "-y", "msteams-mcp@latest"],
+        "environment": {
+          "TEAMS_WATCH": "https://teams.microsoft.com/l/channel/19%3Aabc%40thread.tacv2/General?groupId=00000000-0000-0000-0000-000000000000"
+        }
+      }
+    }
+  }
+}
+```
+
+Or for a client using the common `mcpServers`/`env` shape:
+
+```json
+{
+  "mcpServers": {
+    "teams": {
+      "command": "npx",
+      "args": ["-y", "msteams-mcp@latest"],
+      "env": {
+        "TEAMS_WATCH": "19:abc@thread.tacv2,https://teams.microsoft.com/l/chat/19%3Achat%40thread.v2/conversations"
+      }
+    }
+  }
+}
+```
+
+The first call (no `after`) returns no items; it only records each conversation's current state. Pass `nextAfter` from each response as `after` on the next call to get what arrived since then. `includeMentions` additionally returns @mentions of you from any conversation (sender and source may be missing; look them up with `teams_search` or `teams_get_message`). A bad `TEAMS_WATCH` entry is reported in `configErrors` rather than silently dropped; `watching` shows what was actually parsed.
+
 ## MCP Events
 
 With events enabled, the server advertises the draft `io.modelcontextprotocol/events` extension ([SEP-3415](https://modelcontextprotocol.io/seps/3415-events-extension)) and wakes a supporting client when something happens, instead of the model polling.
