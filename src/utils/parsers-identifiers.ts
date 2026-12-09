@@ -145,6 +145,46 @@ function safeDecode(component: string): string {
   }
 }
 
+/** Result of parsing a Teams channel, chat or message deep link. */
+export interface ParsedConversationUrl {
+  /** The conversation ID (percent-decoded). */
+  conversationId: string;
+  /** Display label, when the link carries one (channel links only). */
+  label?: string;
+}
+
+/**
+ * Parses a Teams channel, chat or message deep link into its conversation ID,
+ * for use in a watch list of conversations to monitor. Unlike
+ * {@link parseTeamsMessageUrl} (message links only), this also accepts
+ * `/l/channel/` and `/l/chat/` links. Returns `null` for anything else,
+ * including a bare conversation ID (which the caller should accept directly).
+ */
+export function parseTeamsConversationUrl(url: string): ParsedConversationUrl | null {
+  const messageMarker = '/l/message/';
+  if (url.includes(messageMarker)) {
+    const parsed = parseTeamsMessageUrl(url);
+    return parsed ? { conversationId: parsed.conversationId } : null;
+  }
+
+  for (const marker of ['/l/channel/', '/l/chat/']) {
+    const markerIndex = url.indexOf(marker);
+    if (markerIndex === -1) continue;
+
+    const rest = url.slice(markerIndex + marker.length);
+    const queryStart = rest.indexOf('?');
+    const path = queryStart === -1 ? rest : rest.slice(0, queryStart);
+    const [rawConversationId = '', rawLabel = ''] = path.split('/');
+    const conversationId = safeDecode(rawConversationId);
+    if (!conversationId.startsWith('19:') && !conversationId.startsWith('48:')) return null;
+
+    const label = marker === '/l/channel/' ? safeDecode(rawLabel) || undefined : undefined;
+    return { conversationId, label };
+  }
+
+  return null;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Message Timestamps
 // ─────────────────────────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ export {
   getConversationType,
   buildMessageLink,
   parseTeamsMessageUrl,
+  parseTeamsConversationUrl,
   extractMessageTimestamp,
   extractActivityTimestamp,
   decodeBase64Guid,
@@ -27,6 +28,7 @@ export {
   type MessageLinkOptions,
   type LinkContext,
   type ParsedMessageUrl,
+  type ParsedConversationUrl,
 } from './parsers-identifiers.js';
 export {
   parseV2Result,
