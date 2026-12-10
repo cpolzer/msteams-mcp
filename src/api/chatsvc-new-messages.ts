@@ -7,7 +7,7 @@
  * costs a single request instead of one per chat.
  */
 
-import { forEachWithConcurrency } from './chatsvc-common.js';
+import { forEachWithConcurrency, isFromUser } from './chatsvc-common.js';
 import { httpRequest } from '../utils/http.js';
 import { CHATSVC_API, getSkypeAuthHeaders } from '../utils/api-config.js';
 import { type Result, ok, err } from '../types/result.js';
@@ -257,11 +257,6 @@ export function orderNewMessages(items: NewMessageItem[]): NewMessageItem[] {
 // Orchestration
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** True when a `from` value refers to the signed-in user's MRI. */
-function isFromUser(from: string | undefined, userMri: string): boolean {
-  if (!from) return false;
-  return from === userMri || from.includes(userMri);
-}
 
 /**
  * Returns messages newer than the cursor across the user's conversations.

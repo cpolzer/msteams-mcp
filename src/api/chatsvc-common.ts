@@ -21,6 +21,12 @@ export async function forEachWithConcurrency<T>(
   await Promise.all(runners);
 }
 
+/** True when a `from` value refers to the signed-in user's MRI. */
+export function isFromUser(from: string | undefined, userMri: string): boolean {
+  if (!from) return false;
+  return from === userMri || from.includes(userMri);
+}
+
 // Reusable date formatter for human-readable timestamps with day of week
 // Hoisted to module scope to avoid creating a new formatter per message
 const humanReadableDateFormatter = new Intl.DateTimeFormat('en-US', {

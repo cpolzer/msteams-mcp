@@ -32,6 +32,7 @@ import { getFavorites } from './api/csa-api.js';
 import { getToolDefinitions, invokeTool } from './tools/registry.js';
 import { resolveEventsConfig } from './events/config.js';
 import { registerEventHandlers, EVENTS_CAPABILITY, EVENTS_EXTENSION_ID } from './events/register.js';
+import { resolveWatchConfig } from './utils/watch-config.js';
 
 // Types
 import type { ServerCapabilities } from '@modelcontextprotocol/sdk/types.js';
@@ -126,6 +127,14 @@ export class TeamsServer {
         'events',
         `MCP Events enabled (polling Teams every ${eventsConfig.intervalMs}ms; set TEAMS_EVENTS_INTERVAL_MS to change)`
       );
+    }
+
+    const watchConfig = resolveWatchConfig();
+    if (watchConfig.conversations.length > 0) {
+      log.info('watch', `Watching ${watchConfig.conversations.length} conversation(s) from TEAMS_WATCH`);
+    }
+    for (const configError of watchConfig.errors) {
+      log.warn('watch', `TEAMS_WATCH entry "${configError.entry}" ignored: ${configError.reason}`);
     }
 
     // Handle resource listing

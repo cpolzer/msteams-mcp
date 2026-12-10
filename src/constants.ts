@@ -99,6 +99,19 @@ export const TEAMS_CHAT_FILES_FOLDER = 'Microsoft Teams Chat Files';
  */
 export const UPLOAD_ROOTS_ENV = 'TEAMS_UPLOAD_ROOTS';
 
+/**
+ * Environment variable listing the conversations `teams_get_watched_updates`
+ * watches: Teams channel/chat/message links or raw conversation IDs,
+ * separated by commas or newlines.
+ */
+export const WATCH_ENV = 'TEAMS_WATCH';
+
+/** Maximum number of conversations `TEAMS_WATCH` may list. */
+export const MAX_WATCHED_CONVERSATIONS = 20;
+
+/** Maximum older-message pages fetched per conversation in one watch update. */
+export const WATCH_MAX_PAGES_PER_CONVERSATION = 5;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Session Management
 // ─────────────────────────────────────────────────────────────────────────────

@@ -40,6 +40,7 @@ import {
   parseReactions,
   sanitizeLinkUrl,
   parseTeamsMessageUrl,
+  parseTeamsConversationUrl,
 } from './parsers.js';
 import {
   searchResultItem,
@@ -1794,5 +1795,32 @@ describe('parseTeamsMessageUrl', () => {
 
   it('returns null when the channel id segment is empty', () => {
     expect(parseTeamsMessageUrl('https://teams.microsoft.com/l/message//170')).toBeNull();
+  });
+});
+
+describe('parseTeamsConversationUrl', () => {
+  it('parses a channel link with a label', () => {
+    const url =
+      'https://teams.microsoft.com/l/channel/19%3Aabc%40thread.tacv2/My%20Channel?groupId=00000000-0000-0000-0000-000000000000&tenantId=00000000-0000-0000-0000-000000000000';
+    expect(parseTeamsConversationUrl(url)).toEqual({
+      conversationId: '19:abc@thread.tacv2',
+      label: 'My Channel',
+    });
+  });
+
+  it('parses a chat link with no label', () => {
+    const url = 'https://teams.microsoft.com/l/chat/19%3Achat%40thread.v2/conversations';
+    expect(parseTeamsConversationUrl(url)).toEqual({ conversationId: '19:chat@thread.v2' });
+  });
+
+  it('parses a message link, keeping only the conversation id', () => {
+    const url =
+      'https://teams.cloud.microsoft/l/message/19%3Aabc%40thread.tacv2/1700000000000?parentMessageId=1700000000000';
+    expect(parseTeamsConversationUrl(url)).toEqual({ conversationId: '19:abc@thread.tacv2' });
+  });
+
+  it('returns null for non-Teams-link input', () => {
+    expect(parseTeamsConversationUrl('https://example.com/foo')).toBeNull();
+    expect(parseTeamsConversationUrl('19:abc@thread.tacv2')).toBeNull();
   });
 });

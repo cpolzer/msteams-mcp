@@ -27,8 +27,10 @@ import {
   getNewMessages,
 } from '../api/chatsvc-api.js';
 import { getFavorites, addFavorite, removeFavorite, getCustomEmojis } from '../api/csa-api.js';
+import { getWatchedUpdates } from '../api/chatsvc-watched.js';
 import { prepareChatAttachments, withUploadedLocations, type PreparedAttachments } from '../api/chat-attachments.js';
 import { parseTeamsMessageUrl } from '../utils/parsers.js';
+import { resolveWatchConfig } from '../utils/watch-config.js';
 import { ErrorCode, createError } from '../types/errors.js';
 import {
   SELF_CHAT_ID,
@@ -43,6 +45,8 @@ import {
   MAX_ATTACHMENT_SIZE_BYTES,
   UPLOAD_ROOTS_ENV,
   TEAMS_CHAT_FILES_FOLDER,
+  WATCH_ENV,
+  MAX_WATCHED_CONVERSATIONS,
 } from '../constants.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -155,6 +159,13 @@ export const GetNewMessagesInputSchema = z.object({
   maxChats: z.number().int().min(1).max(MAX_THREAD_LIMIT).optional().default(DEFAULT_NEW_MESSAGES_MAX_CHATS),
   limitPerChat: z.number().int().min(1).max(MAX_NEW_MESSAGES_PER_CHAT).optional().default(DEFAULT_NEW_MESSAGES_PER_CHAT),
   includeOwn: z.boolean().optional().default(false),
+});
+
+export const GetWatchedUpdatesInputSchema = z.object({
+  after: z.string().min(1).optional(),
+  includeMentions: z.boolean().optional().default(false),
+  includeOwn: z.boolean().optional().default(false),
+  limitPerConversation: z.number().int().min(1).max(MAX_NEW_MESSAGES_PER_CHAT).optional().default(DEFAULT_NEW_MESSAGES_PER_CHAT),
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -610,6 +621,32 @@ const getNewMessagesToolDefinition: Tool = {
       includeOwn: {
         type: 'boolean',
         description: 'Include your own messages (default false, since polling is usually for messages from others).',
+      },
+    },
+  },
+};
+
+const getWatchedUpdatesToolDefinition: Tool = {
+  name: 'teams_get_watched_updates',
+  description: `Returns new messages since the previous call in the conversations configured in the ${WATCH_ENV} environment variable (channel, chat or message links, or "19:" conversation IDs, separated by commas or newlines, max ${MAX_WATCHED_CONVERSATIONS}): channel top-level posts (kind "post"), channel thread replies (kind "reply") and chat messages (kind "message"), oldest first. Your own messages are excluded unless includeOwn=true. First call (no after) returns no items and only records the starting point; pass nextAfter from the response as after next time. includeMentions=true also returns @mentions of you from any conversation (kind "mention"); the sender and source conversation may be missing, use teams_search or teams_get_message for context. truncated and gaps report when a burst of more than 5 pages of new messages in one conversation caused older messages in that burst to be skipped. errors lists per-conversation failures (other conversations still return). configErrors and watching show how ${WATCH_ENV} was parsed. Designed for scheduled polling (e.g. an external scheduler calling this tool every minute). Read-only and idempotent. For all recent conversations instead of a fixed watch list, use teams_get_new_messages; for full thread context around an item, use teams_get_thread.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      after: {
+        type: 'string',
+        description: `Opaque cursor: the nextAfter value from a previous teams_get_watched_updates response. Omit on the first run (returns no items and only records the starting point).`,
+      },
+      includeMentions: {
+        type: 'boolean',
+        description: 'Also return @mentions of you from any conversation, not just the watched ones (default false).',
+      },
+      includeOwn: {
+        type: 'boolean',
+        description: 'Include your own messages from watched conversations (default false).',
+      },
+      limitPerConversation: {
+        type: 'number',
+        description: 'Maximum messages fetched per conversation per page (default 50, max 200).',
       },
     },
   },
@@ -1245,6 +1282,53 @@ async function handleGetNewMessages(
   };
 }
 
+async function handleGetWatchedUpdates(
+  input: z.infer<typeof GetWatchedUpdatesInputSchema>
+): Promise<ToolResult> {
+  const { conversations, errors: configErrors } = resolveWatchConfig();
+
+  if (conversations.length === 0) {
+    const badEntries = configErrors.length
+      ? ` Entries that could not be used: ${configErrors.map(e => `"${e.entry}" (${e.reason})`).join('; ')}.`
+      : '';
+    return {
+      success: false,
+      error: createError(
+        ErrorCode.INVALID_INPUT,
+        `No conversations configured. Set ${WATCH_ENV} to one or more Teams conversation IDs ` +
+          `(e.g. "19:abc@thread.tacv2"), channel/chat/message links, or "48:notes", separated by ` +
+          `commas or newlines (max ${MAX_WATCHED_CONVERSATIONS}).${badEntries}`,
+        { suggestions: [`Set ${WATCH_ENV} in the MCP client configuration to the conversations you want notifications for.`] }
+      ),
+    };
+  }
+
+  const result = await getWatchedUpdates({
+    conversations,
+    after: input.after,
+    includeMentions: input.includeMentions,
+    includeOwn: input.includeOwn,
+    limitPerConversation: input.limitPerConversation,
+  });
+
+  if (!result.ok) {
+    return { success: false, error: result.error };
+  }
+
+  return {
+    success: true,
+    data: {
+      items: result.value.items,
+      nextAfter: result.value.nextAfter,
+      truncated: result.value.truncated,
+      gaps: result.value.gaps,
+      errors: result.value.errors,
+      configErrors,
+      watching: conversations,
+    },
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Exports
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1381,6 +1465,12 @@ export const getNewMessagesTool: RegisteredTool<typeof GetNewMessagesInputSchema
   handler: handleGetNewMessages,
 };
 
+export const getWatchedUpdatesTool: RegisteredTool<typeof GetWatchedUpdatesInputSchema> = {
+  definition: getWatchedUpdatesToolDefinition,
+  schema: GetWatchedUpdatesInputSchema,
+  handler: handleGetWatchedUpdates,
+};
+
 /** All message-related tools. */
 export const messageTools = [
   sendMessageTool,
@@ -1405,4 +1495,5 @@ export const messageTools = [
   listChatsTool,
   waitForReplyTool,
   getNewMessagesTool,
+  getWatchedUpdatesTool,
 ];

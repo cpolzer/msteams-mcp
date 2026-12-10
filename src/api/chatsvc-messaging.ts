@@ -14,7 +14,7 @@ import { requireMessageAuth, requireMessageAuthWithConfig, getTeamsBaseUrl, getT
 import { stripHtml, extractLinks, buildMessageLink, buildOneOnOneConversationId, extractObjectId, markdownToTeamsHtml, hasMarkdownFormatting, escapeHtmlChars, sanitizeLinkUrl, parseReactions, type ExtractedLink, type Reaction, type ReactionSummary } from '../utils/parsers.js';
 import { resolveNames } from './profile-api.js';
 import { SELF_CHAT_ID, MRI_ORGID_PREFIX, DEFAULT_WAIT_SECONDS, DEFAULT_WAIT_INTERVAL_SECONDS, MAX_WAIT_SECONDS } from '../constants.js';
-import { formatHumanReadableDate } from './chatsvc-common.js';
+import { formatHumanReadableDate, isFromUser } from './chatsvc-common.js';
 import { z } from 'zod';
 import type { RawChatsvcMessage, RawConversationResponse, RawCreateThreadResponse } from '../types/api-responses.js';
 import type { ChatFileEntry } from '../types/teams.js';
@@ -416,7 +416,7 @@ export async function getMessage(
     when: when || undefined,
     conversationId,
     clientMessageId: msg.clientmessageid,
-    isFromMe: fromMri === auth.userMri,
+    isFromMe: isFromUser(fromMri, auth.userMri),
     messageLink,
     links: links.length > 0 ? links : undefined,
     threadRootId: isThreadReply ? rootMessageId : undefined,
@@ -542,7 +542,7 @@ export async function getThreadMessages(
       when: when || undefined,
       conversationId,
       clientMessageId: msg.clientmessageid,
-      isFromMe: fromMri === auth.userMri,
+      isFromMe: isFromUser(fromMri, auth.userMri),
       messageLink,
       links: links.length > 0 ? links : undefined,
       threadRootId: isThreadReply ? rootMessageId : undefined,
